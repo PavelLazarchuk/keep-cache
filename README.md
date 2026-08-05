@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/keep-cache.svg)](https://www.npmjs.com/package/keep-cache)
 [![npm downloads](https://img.shields.io/npm/dm/keep-cache.svg)](https://www.npmjs.com/package/keep-cache)
 
-A tiny, dependency-free typed cache with a pluggable eviction policy — LRU or LFU — plus TTL, size limits and eviction callbacks, in **1.57 kB gzipped** for the LRU entry point.
+A tiny, dependency-free typed cache with a pluggable eviction policy — LRU or LFU — plus TTL, size limits and eviction callbacks, in **1.73 kB gzipped** for the LRU entry point.
 
 ```sh
 npm install keep-cache
@@ -83,6 +83,8 @@ Stores a value and returns the cache, so calls chain. `options`:
 
 Overwriting an existing key fires `onEvict` with reason `'replace'` and the **old** value, keeps the key's slot, and counts as an access.
 
+If the new value is heavier than the old one and that pushes the cache over `maxSize`, the room is made **before** the write lands, so other entries are evicted first and the `'replace'` event closes the sequence. The key being written is never the one evicted to pay for its own new weight — `set()` either stores the value or throws, and once `measure` has accepted a weight the entry is guaranteed to be resident when `set()` returns.
+
 Writing over a key that has expired but not yet been purged is an insert, not a replace: `has()` and `get()` already report that key as absent, so the dead entry is released with reason `'ttl'` and the new value starts a fresh entry.
 
 Throws a `TypeError`, without touching the cache, if the entry's own weight exceeds `maxSize`, or if `maxSize` is in use and no weight is available for the entry.
@@ -161,7 +163,7 @@ That decay is a heuristic, not a guarantee. The threshold is an internal constan
 |                           | **keep-cache**                                       | [lru-cache](https://npm.im/lru-cache) 11.5.2 | [quick-lru](https://npm.im/quick-lru) 7.3.0        | [tiny-lru](https://npm.im/tiny-lru) 13.0.0 |
 | ------------------------- | ---------------------------------------------------- | -------------------------------------------- | -------------------------------------------------- | ------------------------------------------ |
 | Policies                  | LRU **and** LFU                                      | LRU                                          | LRU¹                                               | LRU                                        |
-| Min+gzip²                 | **1.57 kB** (lru)<br>1.85 kB (lfu)<br>2.10 kB (both) | 5.81 kB                                      | 1.13 kB                                            | 1.57 kB                                    |
+| Min+gzip²                 | **1.73 kB** (lru)<br>2.02 kB (lfu)<br>2.26 kB (both) | 5.81 kB                                      | 1.13 kB                                            | 1.57 kB                                    |
 | TTL                       | yes, lazy or autopurge                               | yes, richest of the four                     | yes (`maxAge`)                                     | yes                                        |
 | Weight limits (`maxSize`) | yes                                                  | yes                                          | no                                                 | no                                         |
 | Eviction callback         | `onEvict`, 6 reasons, every removal path             | `dispose`/`disposeAfter`, 5 reasons          | `onEviction`, but **not** for `delete()`/`clear()` | none³                                      |

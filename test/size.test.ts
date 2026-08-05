@@ -98,11 +98,33 @@ describe('maxSize', () => {
         cache.set('a', 'xxxxxxxxx');
 
         expect(onEvict.mock.calls.map(([event]) => [event.key, event.reason])).toEqual([
-            ['a', 'replace'],
             ['b', 'size'],
+            ['a', 'replace'],
         ]);
         expect(cache.calculatedSize).toBe(9);
         expect([...cache.keys()]).toEqual(['a']);
+    });
+
+    it('never lets an overwrite evict the very key it is writing', () => {
+        const events: [string, string][] = [];
+        const cache = new LFUCache<string, string>({
+            maxSize: 10,
+            onEvict: event => events.push([event.key, event.reason]),
+        });
+
+        cache.set('a', 'A', { size: 5 }).set('b', 'B', { size: 5 });
+        cache.get('b');
+        cache.get('b');
+
+        cache.set('a', 'A2', { size: 9 });
+
+        expect(cache.get('a')).toBe('A2');
+        expect(cache.has('b')).toBe(false);
+        expect(cache.calculatedSize).toBe(9);
+        expect(events).toEqual([
+            ['b', 'size'],
+            ['a', 'replace'],
+        ]);
     });
 
     it('throws a TypeError for an entry heavier than maxSize', () => {

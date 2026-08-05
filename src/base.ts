@@ -137,11 +137,19 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
         } else {
             const previous = existing.value;
 
-            this.weight += size - existing.size;
+            this.detach(key, existing);
+            this.makeRoom(size);
+
+            const intruder = this.map.get(key);
+
+            if (intruder !== undefined) this.remove(key, intruder, 'replace');
+
             existing.value = value;
             existing.size = size;
             existing.ttl = ttl;
             existing.expiresAt = expiresAt;
+            this.map.set(key, existing);
+            this.weight += size;
             this.touch(key, existing);
             this.emit(key, previous, 'replace');
         }
@@ -306,10 +314,14 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
         return size;
     }
 
-    private remove(key: K, entry: Entry<V>, reason: EvictionReason): void {
+    private detach(key: K, entry: Entry<V>): void {
         this.map.delete(key);
         this.weight -= entry.size;
         this.onRemove(key, entry);
+    }
+
+    private remove(key: K, entry: Entry<V>, reason: EvictionReason): void {
+        this.detach(key, entry);
         this.emit(key, entry.value, reason);
     }
 

@@ -94,7 +94,7 @@
             "name": "keep-cache/lfu",
             "path": "dist/lfu.js",
             "import": "{ LFUCache }",
-            "limit": "2 kB",
+            "limit": "2.15 kB",
             "gzip": true,
             "brotli": false
         },
