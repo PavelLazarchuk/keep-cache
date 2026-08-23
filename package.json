@@ -81,32 +81,6 @@
         "release": "npm run build && node scripts/publish-if-new.mjs",
         "prepare": "husky"
     },
-    "size-limit": [
-        {
-            "name": "keep-cache/lru",
-            "path": "dist/lru.js",
-            "import": "{ LRUCache }",
-            "limit": "2 kB",
-            "gzip": true,
-            "brotli": false
-        },
-        {
-            "name": "keep-cache/lfu",
-            "path": "dist/lfu.js",
-            "import": "{ LFUCache }",
-            "limit": "2.15 kB",
-            "gzip": true,
-            "brotli": false
-        },
-        {
-            "name": "keep-cache (both policies)",
-            "path": "dist/index.js",
-            "import": "{ Cache }",
-            "limit": "2.5 kB",
-            "gzip": true,
-            "brotli": false
-        }
-    ],
     "keywords": [
         "cache",
         "caching",

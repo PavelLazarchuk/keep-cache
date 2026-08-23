@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/keep-cache.svg)](https://www.npmjs.com/package/keep-cache)
 [![npm downloads](https://img.shields.io/npm/dm/keep-cache.svg)](https://www.npmjs.com/package/keep-cache)
 
-A tiny, dependency-free typed cache with a pluggable eviction policy — LRU or LFU — plus TTL, size limits and eviction callbacks, in **1.73 kB gzipped** for the LRU entry point.
+A tiny, dependency-free typed cache with a pluggable eviction policy — LRU or LFU — plus TTL, size limits and eviction callbacks, in **1.74 kB gzipped** for the LRU entry point.
 
 ```sh
 npm install keep-cache
@@ -163,7 +163,7 @@ That decay is a heuristic, not a guarantee. The threshold is an internal constan
 |                           | **keep-cache**                                       | [lru-cache](https://npm.im/lru-cache) 11.5.2 | [quick-lru](https://npm.im/quick-lru) 7.3.0        | [tiny-lru](https://npm.im/tiny-lru) 13.0.0 |
 | ------------------------- | ---------------------------------------------------- | -------------------------------------------- | -------------------------------------------------- | ------------------------------------------ |
 | Policies                  | LRU **and** LFU                                      | LRU                                          | LRU¹                                               | LRU                                        |
-| Min+gzip²                 | **1.73 kB** (lru)<br>2.02 kB (lfu)<br>2.26 kB (both) | 5.81 kB                                      | 1.13 kB                                            | 1.57 kB                                    |
+| Min+gzip²                 | **1.74 kB** (lru)<br>2.03 kB (lfu)<br>2.28 kB (both) | 5.81 kB                                      | 1.13 kB                                            | 1.57 kB                                    |
 | TTL                       | yes, lazy or autopurge                               | yes, richest of the four                     | yes (`maxAge`)                                     | yes                                        |
 | Weight limits (`maxSize`) | yes                                                  | yes                                          | no                                                 | no                                         |
 | Eviction callback         | `onEvict`, 6 reasons, every removal path             | `dispose`/`disposeAfter`, 5 reasons          | `onEviction`, but **not** for `delete()`/`clear()` | none³                                      |
