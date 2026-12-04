@@ -2,32 +2,32 @@
     {
         "name": "keep-cache",
         "path": "dist/index.js",
-        "limit": "2.5 kB",
+        "limit": "2.55 kB",
         "gzip": true
     },
     {
         "name": "keep-cache (cjs)",
         "path": "dist/index.cjs",
-        "limit": "2.55 kB",
+        "limit": "2.6 kB",
         "gzip": true
     },
     {
         "name": "keep-cache/lfu",
         "path": "dist/lfu.js",
-        "limit": "2.2 kB",
+        "limit": "2.3 kB",
         "gzip": true
     },
     {
         "name": "keep-cache/lru",
         "path": "dist/lru.js",
-        "limit": "1.9 kB",
+        "limit": "2 kB",
         "gzip": true
     },
     {
         "name": "tree-shaking: { Cache } only",
         "path": "dist/index.js",
         "import": "{ Cache }",
-        "limit": "2.45 kB",
+        "limit": "2.5 kB",
         "gzip": true
     }
 ]

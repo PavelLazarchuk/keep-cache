@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/keep-cache.svg)](https://www.npmjs.com/package/keep-cache)
 [![npm downloads](https://img.shields.io/npm/dm/keep-cache.svg)](https://www.npmjs.com/package/keep-cache)
 
-A tiny, dependency-free typed cache with a pluggable eviction policy — LRU or LFU — plus TTL, size limits and eviction callbacks, in **1.74 kB gzipped** for the LRU entry point.
+A tiny, dependency-free typed cache with a pluggable eviction policy — LRU or LFU — plus TTL, size limits and eviction callbacks, in **1.95 kB gzipped** for the LRU entry point.
 
 ```sh
 npm install keep-cache
@@ -60,7 +60,7 @@ Keys are not constrained to strings — objects, symbols, numbers and tuples all
 
 Every numeric option is validated in the constructor. `max` must be a positive integer, `maxSize` a positive finite number, `ttl` a non-negative finite number; anything else throws a `TypeError` immediately rather than misbehaving later.
 
-`sizeCalculation` is only consulted when `maxSize` is set. Without `maxSize` no weights are tracked at all and `calculatedSize` stays `0`.
+`sizeCalculation` is only consulted when `maxSize` is set. Without `maxSize` no weights are tracked at all and `calculatedSize` stays `0`. Passing it anyway logs the same one-time warning as `set(..., { size })`.
 
 #### Methods
 
@@ -79,7 +79,7 @@ Reads without affecting recency or frequency, and without refreshing the TTL und
 Stores a value and returns the cache, so calls chain. `options`:
 
 - `ttl` — per-entry TTL in milliseconds, overriding the constructor default. Pass `0` to make this one entry permanent.
-- `size` — an explicit weight for this entry, overriding `sizeCalculation`.
+- `size` — an explicit weight for this entry, overriding `sizeCalculation`. Ignored when `maxSize` is not set. Weights without a `maxSize` — a `size` here or a `sizeCalculation` in the constructor — are almost always a configuration mistake, so the first one logs a `console.warn`, once per process.
 
 Overwriting an existing key fires `onEvict` with reason `'replace'` and the **old** value, keeps the key's slot, and counts as an access.
 
@@ -107,11 +107,11 @@ Removes every expired entry now and returns how many were removed. Only useful w
 
 ##### `size: number` (readonly)
 
-Number of live entries. Entries that have expired but not yet been purged are not counted. This is O(1) unless something has actually expired since the last purge, in which case it is O(n).
+Number of live entries. Entries that have expired but not yet been purged are not counted. This is O(1) unless something has actually expired since the last purge; in that case the read purges the expired entries it finds (each fires `onEvict` with reason `'ttl'`) in one O(n) pass, so the next read is O(1) again.
 
 ##### `calculatedSize: number` (readonly)
 
-Sum of the weights of all live entries, or `0` when `maxSize` is not in use. Like `size`, it excludes entries that have expired but not yet been purged, with the same complexity.
+Sum of the weights of all live entries, or `0` when `maxSize` is not in use. Like `size`, it excludes entries that have expired but not yet been purged, and purges them the same way.
 
 ##### `keys()` · `values()` · `entries()` · `[Symbol.iterator]()`
 
@@ -127,7 +127,7 @@ const snapshot = Object.fromEntries(cache);
 
 ##### `dispose(): void`
 
-Stops the `ttlAutopurge` timer. Idempotent, and a no-op when autopurge is off. The timer is `unref`ed wherever the runtime supports it (Node, Bun), so it never holds a process open by itself — `dispose()` is for when you want the cache to stop doing anything at all.
+Stops the `ttlAutopurge` timer for good: later writes no longer re-arm it, so after `dispose()` expiry is lazy only. Idempotent, and a no-op when autopurge is off. The timer is `unref`ed wherever the runtime supports it (Node, Bun), so it never holds a process open by itself — `dispose()` is for when you want the cache to stop doing anything at all.
 
 ### Eviction events
 
@@ -163,7 +163,7 @@ That decay is a heuristic, not a guarantee. The threshold is an internal constan
 |                           | **keep-cache**                                       | [lru-cache](https://npm.im/lru-cache) 11.5.2 | [quick-lru](https://npm.im/quick-lru) 7.3.0        | [tiny-lru](https://npm.im/tiny-lru) 13.0.0 |
 | ------------------------- | ---------------------------------------------------- | -------------------------------------------- | -------------------------------------------------- | ------------------------------------------ |
 | Policies                  | LRU **and** LFU                                      | LRU                                          | LRU¹                                               | LRU                                        |
-| Min+gzip²                 | **1.74 kB** (lru)<br>2.03 kB (lfu)<br>2.28 kB (both) | 5.81 kB                                      | 1.13 kB                                            | 1.57 kB                                    |
+| Min+gzip²                 | **1.95 kB** (lru)<br>2.24 kB (lfu)<br>2.48 kB (both) | 5.81 kB                                      | 1.13 kB                                            | 1.57 kB                                    |
 | TTL                       | yes, lazy or autopurge                               | yes, richest of the four                     | yes (`maxAge`)                                     | yes                                        |
 | Weight limits (`maxSize`) | yes                                                  | yes                                          | no                                                 | no                                         |
 | Eviction callback         | `onEvict`, 6 reasons, every removal path             | `dispose`/`disposeAfter`, 5 reasons          | `onEviction`, but **not** for `delete()`/`clear()` | none³                                      |
@@ -178,13 +178,13 @@ That decay is a heuristic, not a guarantee. The threshold is an internal constan
 
 **`lru-cache` is faster than `keep-cache` on raw operations, and it is the better choice if throughput is what you are optimising.** It uses typed-array indices instead of a `Map` and is far more heavily tuned. In a local mixed set/get benchmark it ran roughly 1.2–1.3× more operations per second than `keep-cache`; that is a single measurement on one machine and one workload, not a published benchmark, so treat it as a direction rather than a figure. `lru-cache` also does considerably more than this package — `fetch()`/`memo()`, stale-while-revalidate, abort signals — and the size difference above is largely those features, not overhead.
 
-What `keep-cache` offers in exchange is a quarter of the bytes, a second eviction policy behind the same API, and a surface small enough to read in one sitting.
+What `keep-cache` offers in exchange is about a third of the bytes, a second eviction policy behind the same API, and a surface small enough to read in one sitting.
 
 ## Caveats
 
 **The system clock matters.** Expiry uses `Date.now()`, not a monotonic clock, because `performance.now()` has no shared origin across the runtimes this package targets. If the system clock jumps — an NTP correction, a VM resuming from a snapshot, a user changing the date — entries can expire early or late by exactly that jump. TTLs of seconds to minutes are unaffected in practice; hour-scale TTLs on machines with unreliable clocks are not.
 
-**`onEvict` must not throw.** The callback is deliberately _not_ wrapped in `try`/`catch`: swallowing an exception in a resource-release callback turns a loud bug into an unreproducible one. An exception thrown from `onEvict` propagates out of whichever call triggered it — `set()`, `delete()`, `clear()` or `purgeStale()` — and the entry stays removed. Do your own error handling inside the callback.
+**`onEvict` must not throw.** The callback is deliberately _not_ wrapped in `try`/`catch`: swallowing an exception in a resource-release callback turns a loud bug into an unreproducible one. An exception thrown from `onEvict` propagates out of whichever call triggered it — `set()`, `delete()`, `clear()`, `purgeStale()`, or a `size`/`calculatedSize` read that purged — and the entry stays removed. If it throws while `set()` is evicting to make room, the new value is not stored, and when that `set()` was overwriting a key, the old value for that key is gone too, without a `'replace'` event. `clear()` is the exception to stopping early: it still delivers every `'clear'` event and then rethrows (the error itself if there was one, an `AggregateError` if there were several). Do your own error handling inside the callback.
 
 **LFU decay is a heuristic.** Halving frequencies on a fixed operation count is a coarse approximation of aging. It is not a windowed frequency estimate, the threshold is not configurable, and there is no admission filter, so a burst of one-hit keys can still push out a merely-warm key. See [Choosing a policy](#choosing-a-policy).
 

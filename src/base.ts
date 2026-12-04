@@ -12,6 +12,17 @@ interface UnrefTimer {
     unref?: () => void;
 }
 
+const MAX_TIMEOUT = 2_147_483_647;
+
+let warnedWeights = false;
+
+function warnWeights(): void {
+    if (warnedWeights) return;
+
+    warnedWeights = true;
+    console.warn('keep-cache: entry weights are ignored without `maxSize`');
+}
+
 function readCount(value: number | undefined, name: string): number {
     if (value === undefined) return 0;
     if (!Number.isInteger(value) || value <= 0) {
@@ -66,6 +77,8 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
     private nextExpiry = 0;
     private timer: ReturnType<typeof setTimeout> | undefined;
     private timerAt = 0;
+    private disposed = false;
+    private purging = false;
 
     constructor(options: PolicyCacheOptions<K, V> = {}) {
         this.max = readCount(options.max, 'max');
@@ -75,6 +88,8 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
         this.evictionListener = readFn(options.onEvict, 'onEvict');
         this.updateAgeOnGet = options.updateAgeOnGet === true;
         this.autopurge = options.ttlAutopurge === true;
+
+        if (this.maxSize === 0 && this.sizeCalculation !== undefined) warnWeights();
     }
 
     protected abstract touch(key: K, entry: Entry<V>): void;
@@ -115,11 +130,6 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
         const ttl = options?.ttl === undefined ? this.defaultTtl : readTtl(options.ttl, 'ttl');
         const size = this.measure(key, value, options?.size);
         const expiresAt = ttl > 0 ? Date.now() + ttl : 0;
-
-        if (ttl > 0 && (this.nextExpiry === 0 || expiresAt < this.nextExpiry)) {
-            this.nextExpiry = expiresAt;
-        }
-
         const stale = this.map.get(key);
 
         if (stale !== undefined && this.isExpired(stale)) this.remove(key, stale, 'ttl');
@@ -152,6 +162,10 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
             this.weight += size;
             this.touch(key, existing);
             this.emit(key, previous, 'replace');
+        }
+
+        if (ttl > 0 && (this.nextExpiry === 0 || expiresAt < this.nextExpiry)) {
+            this.nextExpiry = expiresAt;
         }
 
         this.armTimer(expiresAt);
@@ -190,7 +204,20 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
 
         if (survivors === undefined) return;
 
-        for (const [key, entry] of survivors) this.emit(key, entry.value, 'clear');
+        const errors: unknown[] = [];
+
+        for (const [key, entry] of survivors) {
+            try {
+                this.emit(key, entry.value, 'clear');
+            } catch (error) {
+                errors.push(error);
+            }
+        }
+
+        if (errors.length === 1) throw errors[0];
+        if (errors.length > 1) {
+            throw new AggregateError(errors, 'keep-cache: onEvict threw');
+        }
     }
 
     purgeStale(): number {
@@ -205,14 +232,21 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
         }
 
         let removed = 0;
+        const outer = this.purging;
 
-        for (const key of stale) {
-            const entry = this.map.get(key);
+        this.purging = true;
 
-            if (entry === undefined || !this.isExpired(entry)) continue;
+        try {
+            for (const key of stale) {
+                const entry = this.map.get(key);
 
-            this.remove(key, entry, 'ttl');
-            removed++;
+                if (entry === undefined || !this.isExpired(entry)) continue;
+
+                this.remove(key, entry, 'ttl');
+                removed++;
+            }
+        } finally {
+            this.purging = outer;
         }
 
         this.refreshExpiry();
@@ -221,35 +255,29 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
     }
 
     get size(): number {
-        if (!this.expiredPending()) return this.map.size;
-
-        let live = 0;
-
-        for (const entry of this.map.values()) {
-            if (!this.isExpired(entry)) live++;
-        }
-
-        if (live === this.map.size) this.refreshExpiry();
-
-        return live;
+        return this.live(false);
     }
 
     get calculatedSize(): number {
-        if (!this.expiredPending()) return this.weight;
+        return this.live(true);
+    }
 
-        let live = 0;
-        let count = 0;
+    private live(weighted: boolean): number {
+        if (this.expiredPending()) {
+            if (!this.purging) {
+                this.purge();
+            } else {
+                let total = 0;
 
-        for (const entry of this.map.values()) {
-            if (!this.isExpired(entry)) {
-                live += entry.size;
-                count++;
+                for (const entry of this.map.values()) {
+                    if (!this.isExpired(entry)) total += weighted ? entry.size : 1;
+                }
+
+                return total;
             }
         }
 
-        if (count === this.map.size) this.refreshExpiry();
-
-        return live;
+        return weighted ? this.weight : this.map.size;
     }
 
     *keys(): IterableIterator<K> {
@@ -281,6 +309,7 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
     }
 
     dispose(): void {
+        this.disposed = true;
         this.clearTimer();
     }
 
@@ -289,7 +318,11 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
     }
 
     private measure(key: K, value: V, explicit: number | undefined): number {
-        if (this.maxSize === 0) return 0;
+        if (this.maxSize === 0) {
+            if (explicit !== undefined) warnWeights();
+
+            return 0;
+        }
 
         const size = explicit ?? this.sizeCalculation?.(value, key);
 
@@ -376,7 +409,7 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
     }
 
     private armTimer(expiresAt: number): void {
-        if (!this.autopurge || expiresAt === 0) return;
+        if (!this.autopurge || this.disposed || expiresAt === 0) return;
         if (this.timerAt !== 0 && this.timerAt <= expiresAt) return;
 
         this.startTimer(expiresAt);
@@ -392,7 +425,7 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
 
         this.nextExpiry = next;
 
-        if (!this.autopurge) return;
+        if (!this.autopurge || this.disposed) return;
 
         if (next === 0) {
             this.clearTimer();
@@ -413,7 +446,7 @@ export abstract class BaseCache<K, V> implements Iterable<[K, V]> {
                 this.timerAt = 0;
                 this.purge();
             },
-            Math.max(0, at - Date.now())
+            Math.min(Math.max(0, at - Date.now()), MAX_TIMEOUT)
         );
 
         (handle as unknown as UnrefTimer).unref?.();
