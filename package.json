@@ -1,6 +1,6 @@
 {
     "name": "keep-cache",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "description": "Tiny, dependency-free typed cache with pluggable eviction policy (LRU / LFU), TTL, size limits and eviction callbacks. Works in browsers, Node, Deno, Bun and Web Workers.",
     "license": "MIT",
     "sideEffects": false,
